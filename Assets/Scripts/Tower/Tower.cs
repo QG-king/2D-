@@ -1,65 +1,52 @@
-﻿using System.Collections;
+﻿﻿﻿﻿using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
 public class Tower : MonoBehaviour {
 
     [SerializeField]
-    private float timeBetweenAttacks;   //AKA - Attack Speed
+    private float timeBetweenAttacks;
     [SerializeField]
-    private float attackRange;          //AKA - Attack Radius
+    private float attackRange;
     [SerializeField]
-    private Projectile projectile;      //Type of Projectile
+    private Projectile projectile;
+    [SerializeField]
+    private float projectileSpeed = 10f;
     private Enemy targetEnemy = null;
     private float attackCounter;
-    private bool isAttacking = false;
 
-	// Use this for initialization
 	void Start () {
-		
+        attackCounter = 0f;
 	}
 	
-	// Update is called once per frame
 	void Update () {
         attackCounter -= Time.deltaTime;
-        //If our closest enemy in range and if its within our attackRange, set our target enemy to the closest enemy in range.
+
         if (targetEnemy == null || targetEnemy.IsDead)
         {
-            Enemy closestEnemy = GetClosestEnemyInRange();
-            if(closestEnemy != null && Vector2.Distance(transform.localPosition, closestEnemy.transform.position) <= attackRange)
-            {
-                targetEnemy = closestEnemy;
-            }
+            targetEnemy = GetClosestEnemyInRange();
         }
         else
         {
-            if(attackCounter <= 0f)
-            {
-                isAttacking = true;
-                attackCounter = timeBetweenAttacks; //reset attack counter
-            }
-            else
-            {
-                isAttacking = false;
-            }
-            //If enemy gets out of attack range, then that enemy can no longer be targeted
             if (Vector2.Distance(transform.position, targetEnemy.transform.position) > attackRange)
             {
                 targetEnemy = null;
             }
+            else if (attackCounter <= 0f)
+            {
+                Attack();
+                attackCounter = timeBetweenAttacks;
+            }
         }
-
 	}
-    void FixedUpdate()
-    {
-        if (isAttacking) { Attack(); }
 
-    }
     public void Attack()
     {
-        isAttacking = false;
-        Projectile newProjectile = Instantiate(projectile) as Projectile;
-        newProjectile.transform.localPosition = transform.localPosition;
+        if (targetEnemy == null || targetEnemy.IsDead)
+            return;
+
+        Projectile newProjectile = Instantiate(projectile);
+        newProjectile.transform.position = transform.position;
 
         if(newProjectile.ProjectileType == ProjectileType.arrow)
         {
@@ -71,62 +58,43 @@ public class Tower : MonoBehaviour {
         {
             GameManager.Instance.AudioSource.PlayOneShot(SoundManager.Instance.Rock);
         }
-        //If we have a target enemy, start a coroutine to shoot projectile to target enemy
-        if(targetEnemy == null)
+
+        Rigidbody2D rb = newProjectile.GetComponent<Rigidbody2D>();
+        if (rb == null)
         {
-            Destroy(newProjectile);
+            rb = newProjectile.gameObject.AddComponent<Rigidbody2D>();
+            rb.gravityScale = 0f;
         }
-        else
-        {
-            StartCoroutine(MoveProjectile(newProjectile));
-        }
-    }
-    ///Move Projectile to Target Enemy
-    IEnumerator MoveProjectile(Projectile projectile)
-    {
-        while(getTargetDistance(targetEnemy) > 0.20f && projectile != null && targetEnemy != null)
-        {
-            var dir = targetEnemy.transform.localPosition - transform.localPosition;
-            var angleDirection = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;                         //Angle of the projectile
-            projectile.transform.rotation = Quaternion.AngleAxis(angleDirection, Vector3.forward);  //Rotation of projectile
-            projectile.transform.localPosition = Vector2.MoveTowards(projectile.transform.localPosition, targetEnemy.transform.localPosition, 5f * Time.deltaTime); //Move Projectile
-            yield return null;
-        }
-        if (projectile != null || targetEnemy == null)
-        {
-            Destroy(projectile);
-        }
+
+        Vector2 direction = (targetEnemy.transform.position - transform.position).normalized;
+        rb.velocity = direction * projectileSpeed;
+
+        float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+        newProjectile.transform.rotation = Quaternion.AngleAxis(angle, Vector3.forward);
+
+        Destroy(newProjectile.gameObject, 3f);
     }
 
-    ///Get the current target's distance
-    private float getTargetDistance(Enemy enemy)
-    {
-        if(enemy == null)
-        {
-            enemy = GetClosestEnemyInRange();
-            if(enemy == null)
-            {
-                return 0f;
-            }
-        }
-        return Mathf.Abs(Vector2.Distance(transform.localPosition, enemy.transform.localPosition));
-    }
-    ///Get Enemies in Attack Range
     private List<Enemy> GetEnemiesInRange()
     {
         List<Enemy> enemiesInRange = new List<Enemy>();
 
-        //Check if enemies are in range
-        foreach(Enemy enemy in GameManager.Instance.EnemyList)
+        if (GameManager.Instance == null || GameManager.Instance.EnemyList == null) 
+            return enemiesInRange;
+
+        foreach (Enemy enemy in GameManager.Instance.EnemyList)
         {
-            if(Vector2.Distance(transform.localPosition, enemy.transform.localPosition) <= attackRange && !enemy.IsDead)
+            if (enemy != null && !enemy.IsDead)
             {
-                enemiesInRange.Add(enemy);
+                if (Vector2.Distance(transform.position, enemy.transform.position) <= attackRange)
+                {
+                    enemiesInRange.Add(enemy);
+                }
             }
         }
         return enemiesInRange;
     }
-    ///Get Closest Enemy - Foreach enemy in range, get the closest enemy
+
     private Enemy GetClosestEnemyInRange()
     {
         Enemy closestEnemy = null;
@@ -134,9 +102,10 @@ public class Tower : MonoBehaviour {
 
         foreach(Enemy enemy in GetEnemiesInRange())
         {
-            if(Vector2.Distance(transform.localPosition, enemy.transform.localPosition) < smallestDistance)
+            float distance = Vector2.Distance(transform.position, enemy.transform.position);
+            if(distance < smallestDistance)
             {
-                smallestDistance = Vector2.Distance(transform.localPosition, enemy.transform.localPosition);
+                smallestDistance = distance;
                 closestEnemy = enemy;
             }
         }

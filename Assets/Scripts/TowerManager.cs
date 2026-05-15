@@ -4,11 +4,11 @@ using System.Collections.Generic;
 
 public class TowerManager : Singleton<TowerManager> {
     public TowerButton towerButtonPressed { get; set; }
-    private SpriteRenderer spriteRenderer;  //Setting image to our tower
+    private SpriteRenderer spriteRenderer;
     private List<Tower> TowerList = new List<Tower>();
     private List<Collider2D> BuildList = new List<Collider2D>();
     private Collider2D buildTile;
-
+    public UnityEngine.UI.Text moneyLable;
 	// Use this for initialization
 	void Start () {
         spriteRenderer = GetComponent<SpriteRenderer>();
@@ -30,14 +30,15 @@ public class TowerManager : Singleton<TowerManager> {
             //Finding the worldPoint of where we click, from Vector2.zero (which is buttom left corner)
             RaycastHit2D hit = Physics2D.Raycast(worldPoint, Vector2.zero);
 
-            //Check to see if mouse press location is on buildSites
-            
-            if(hit.collider.tag == "buildSite")
+            if (hit.collider != null && hit.collider.CompareTag("buildSite"))
             {
-                buildTile = hit.collider;
-                buildTile.tag = "buildSiteFull";     //This prevents us from stacking towers ontop of each other.
-                RegisterBuildSite(buildTile);
-                placeTower(hit);
+                if (towerButtonPressed != null && GameManager.Instance.TotalMoney >= towerButtonPressed.TowerPrice)
+                {
+                    buildTile = hit.collider;
+                    buildTile.tag = "buildSiteFull";
+                    RegisterBuildSite(buildTile);
+                    placeTower(hit);
+                }
             }
         }
 
@@ -75,21 +76,27 @@ public class TowerManager : Singleton<TowerManager> {
         }
         TowerList.Clear();
     }
-    //Place new tower on the mouse click location
     public void placeTower(RaycastHit2D hit)
     {
-        //If the pointer is not over the Tower Button GameObject && the tower button has been pressed
-        //Created new tower at the click location
-        if (!EventSystem.current.IsPointerOverGameObject() && towerButtonPressed != null)
-        {
-            Tower newTower = Instantiate(towerButtonPressed.TowerObject);
-            newTower.transform.position = hit.transform.position;
-            buyTower(towerButtonPressed.TowerPrice);
-            GameManager.Instance.AudioSource.PlayOneShot(SoundManager.Instance.TowerBuilt);
-            RegisterTower(newTower);
-            disableDragSprite();
-        }
+        if (towerButtonPressed == null || towerButtonPressed.TowerObject == null)
+            return;
+
+        int price = towerButtonPressed.TowerPrice;
+        if (GameManager.Instance == null || GameManager.Instance.TotalMoney < price)
+            return;
+
+        Tower towerSource = towerButtonPressed.TowerObject;
+        GameObject newTowerObj = Instantiate(towerSource.gameObject, hit.transform.position, Quaternion.identity);
+        Tower tower = newTowerObj.GetComponent<Tower>();
+        if (tower != null)
+            RegisterTower(tower);
+
+        GameManager.Instance.SubtractMoney(price);
+        disableDragSprite();
+        towerButtonPressed = null;
     }
+
+
     public void buyTower(int price)
     {
         GameManager.Instance.SubtractMoney(price);

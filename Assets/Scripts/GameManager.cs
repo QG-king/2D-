@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,13 +7,21 @@ public enum gameStatus
 {
     next, play, gameover, win
 }
+
 public class GameManager : Singleton<GameManager> {
-    //SerializeField - Allows Inspector to get access to private fields.
-    //If we want to get access to this from another class, we'll just need to make public getters
+    [Header("Wave Settings")]
     [SerializeField]
     private int totalWaves = 10;
     [SerializeField]
-    private Text totalMoneyLabel;   //Refers to money label at upper left corner
+    private int baseEnemies = 3;
+    [SerializeField]
+    private int enemiesPerSpawn = 1;
+    [SerializeField]
+    private int enemyTypeChangeInterval = 5;
+
+    [Header("References")]
+    [SerializeField]
+    public Text totalMoneyLabel;
     [SerializeField]
     private Text currentWaveLabel;
     [SerializeField]
@@ -23,26 +31,38 @@ public class GameManager : Singleton<GameManager> {
     [SerializeField]
     private Enemy[] enemies;
     [SerializeField]
-    private int totalEnemies = 3;
-    [SerializeField]
-    private int enemiesPerSpawn;
-    [SerializeField]
     private Text playButtonLabel;
     [SerializeField]
     private Button playButton;
+    [SerializeField]
+    private Button mainMenuButton;
+    
+    [Header("Level Complete")]
+    [SerializeField]
+    private GameObject levelCompletePanel;
+    [SerializeField]
+    private Text levelCompleteText;
+    [SerializeField]
+    private Image[] levelCompleteStars;
+    [SerializeField]
+    private Button nextLevelButton;
+    [SerializeField]
+    private Button levelCompleteMainMenuButton;
 
+    [Header("Game State")]
     private int waveNumber = 0;
-    private int totalMoney = 10;
+    public int totalMoney = 10;
     private int totalEscaped = 0;
     private int roundEscaped = 0;
     private int totalKilled = 0;
-    private int whichEnemiesToSpawn = 0;
-    private int enemiesToSpawn = 0;
+    private int enemiesToSpawn = 1;
+    private int enemiesSpawnedThisWave = 0;
+    private int totalEnemiesThisWave = 3;
     private gameStatus currentState = gameStatus.play;
     private AudioSource audioSource;
 
     public List<Enemy> EnemyList = new List<Enemy>();
-    const float spawnDelay = 2f; //Spawn Delay in seconds
+    const float spawnDelay = 2f;
 
     public int TotalMoney
     {
@@ -50,7 +70,8 @@ public class GameManager : Singleton<GameManager> {
         set
         {
             totalMoney = value;
-            totalMoneyLabel.text = totalMoney.ToString();
+            if (totalMoneyLabel != null)
+                totalMoneyLabel.text = totalMoney.ToString();
         }
     }
 
@@ -65,6 +86,7 @@ public class GameManager : Singleton<GameManager> {
         get { return roundEscaped; }
         set { roundEscaped = value; }
     }
+
     public int TotalKilled
     {
         get { return totalKilled; }
@@ -76,53 +98,120 @@ public class GameManager : Singleton<GameManager> {
         get { return audioSource; }
     }
     
-    // Use this for initialization
+    void Awake()
+    {
+        ResetAllVariables();
+    }
+    
+    void ResetAllVariables()
+    {
+        waveNumber = 0;
+        totalMoney = 10;
+        totalEscaped = 0;
+        roundEscaped = 0;
+        totalKilled = 0;
+        enemiesToSpawn = 1;
+        enemiesSpawnedThisWave = 0;
+        currentState = gameStatus.play;
+        totalEnemiesThisWave = baseEnemies;
+        UpdateEnemyTypes();
+        Debug.Log("All variables reset - wave 0, enemies: " + totalEnemiesThisWave);
+    }
+    
     void Start () {
-        playButton.gameObject.SetActive(false);
         audioSource = GetComponent<AudioSource>();
-        ShowMenu();
+        playButton.gameObject.SetActive(true);
+        currentState = gameStatus.play;
+        playButtonLabel.text = "Play";
+        
+        if (mainMenuButton != null) {
+            mainMenuButton.onClick.AddListener(ReturnToMainMenu);
+        }
+        
+        SetupLevelCompleteButtons();
+        
+        if (levelCompletePanel != null) {
+            levelCompletePanel.SetActive(false);
+        }
+        
+        Debug.Log("GameManager Start");
 	}
 	
-	// Update is called once per frame
+	void SetupLevelCompleteButtons() {
+	    if (nextLevelButton != null) {
+	        nextLevelButton.onClick.AddListener(GoToNextLevel);
+	    }
+	    
+	    if (levelCompleteMainMenuButton != null) {
+	        levelCompleteMainMenuButton.onClick.AddListener(ReturnToMainMenu);
+	    }
+	}
+	
 	void Update () {
         handleEscape();
 	}
 
-    //This will spawn enemies, wait for the given spawnDelay then call itself again to spawn another enemy
     IEnumerator spawn()
     {
-        if (enemiesPerSpawn > 0 && EnemyList.Count < totalEnemies)
+        Debug.Log("=== SPAWNING WAVE " + (waveNumber + 1) + " ===");
+        Debug.Log("Total enemies this wave: " + totalEnemiesThisWave);
+        Debug.Log("Enemy types available: " + enemiesToSpawn);
+        
+        if (enemies == null || enemies.Length == 0)
         {
-            for (int i = 0; i < enemiesPerSpawn; i++)
+            Debug.LogError("ENEMIES ARRAY IS EMPTY! Please assign enemies in Inspector!");
+            yield break;
+        }
+        
+        if (spawnPoint == null)
+        {
+            Debug.LogError("SPAWN POINT IS NULL! Please assign spawnPoint in Inspector!");
+            yield break;
+        }
+
+        int actualEnemiesPerSpawn = Mathf.Max(1, enemiesPerSpawn);
+        int typeCount = Mathf.Clamp(enemiesToSpawn, 1, enemies.Length);
+
+        while (enemiesSpawnedThisWave < totalEnemiesThisWave)
+        {
+            for (int i = 0; i < actualEnemiesPerSpawn && enemiesSpawnedThisWave < totalEnemiesThisWave; i++)
             {
-                if (EnemyList.Count < totalEnemies)
-                {
-                    Enemy newEnemy = Instantiate(enemies[Random.Range(0, enemiesToSpawn)]);
-                    newEnemy.transform.position = spawnPoint.transform.position;
-                }
+                int randomEnemyIndex = Random.Range(0, typeCount);
+                Enemy newEnemy = Instantiate(enemies[randomEnemyIndex]);
+                newEnemy.transform.position = spawnPoint.transform.position;
+                enemiesSpawnedThisWave++;
+                Debug.Log("Spawned enemy " + enemiesSpawnedThisWave + "/" + totalEnemiesThisWave + " (type: " + randomEnemyIndex + ")");
             }
             yield return new WaitForSeconds(spawnDelay);
-            StartCoroutine(spawn());
+        }
+        
+        Debug.Log("=== SPAWNING COMPLETE FOR WAVE " + (waveNumber + 1) + " ===");
+    }
+
+    public void RegisterEnemy(Enemy enemy)
+    {
+        if (!EnemyList.Contains(enemy))
+        {
+            EnemyList.Add(enemy);
         }
     }
 
-    ///Register - when enemy spawns
-    public void RegisterEnemy(Enemy enemy)
-    {
-        EnemyList.Add(enemy);
-    }
-    ///Unregister - When they escape the screen
     public void UnregisterEnemy(Enemy enemy)
     {
-        EnemyList.Remove(enemy);
+        if (EnemyList.Contains(enemy))
+        {
+            EnemyList.Remove(enemy);
+        }
         Destroy(enemy.gameObject);
     }
-    ///Destroy - At the end of the wave
+
     public void DestroyAllEnemies()
     {
-        foreach(Enemy enemy in EnemyList)
+        GameObject[] enemiesInScene = GameObject.FindGameObjectsWithTag("Enemy");
+        Debug.Log("Destroying " + enemiesInScene.Length + " enemies in scene");
+        foreach(GameObject e in enemiesInScene)
         {
-            Destroy(enemy.gameObject);
+            Destroy(e);
         }
         EnemyList.Clear();
     }
@@ -140,12 +229,27 @@ public class GameManager : Singleton<GameManager> {
     public void isWaveOver()
     {
         totalEscapedLabel.text = "Escaped " + TotalEscape + "/10";
-        if (RoundEscaped + TotalKilled == totalEnemies)
+        
+        int totalProcessed = RoundEscaped + TotalKilled;
+        int enemiesInScene = GameObject.FindGameObjectsWithTag("Enemy").Length;
+        
+        Debug.Log("--- WAVE CHECK ---");
+        Debug.Log("RoundEscaped: " + RoundEscaped);
+        Debug.Log("TotalKilled: " + TotalKilled);
+        Debug.Log("TotalEnemiesThisWave: " + totalEnemiesThisWave);
+        Debug.Log("EnemiesSpawned: " + enemiesSpawnedThisWave);
+        Debug.Log("TotalProcessed: " + totalProcessed);
+        Debug.Log("EnemiesInScene: " + enemiesInScene);
+        
+        bool allSpawned = enemiesSpawnedThisWave >= totalEnemiesThisWave;
+        bool allProcessed = totalProcessed >= totalEnemiesThisWave;
+        bool noneLeft = enemiesInScene == 0;
+        
+        Debug.Log("Conditions: allSpawned=" + allSpawned + ", allProcessed=" + allProcessed + ", noneLeft=" + noneLeft);
+        
+        if (allSpawned && (allProcessed || noneLeft))
         {
-            if(waveNumber <= enemies.Length)
-            {
-                enemiesToSpawn = waveNumber;
-            }
+            Debug.Log("--- WAVE IS OVER ---");
             setCurrentGameState();
             ShowMenu();
         }
@@ -153,26 +257,29 @@ public class GameManager : Singleton<GameManager> {
 
     public void setCurrentGameState()
     {
+        Debug.Log("setCurrentGameState - waveNumber: " + waveNumber + ", totalWaves: " + totalWaves);
+        
         if(totalEscaped >= 10)
         {
             currentState = gameStatus.gameover;
+            Debug.Log("GAME OVER");
         }
-        else if(waveNumber == 0 && (TotalKilled + RoundEscaped) == 0)
-        {
-            currentState = gameStatus.play;
-        }
-        else if(waveNumber >= totalWaves)
+        else if ((waveNumber + 1) >= totalWaves)
         {
             currentState = gameStatus.win;
+            Debug.Log("YOU WIN - LEVEL COMPLETE");
+            CompleteLevel();
         }
         else
         {
             currentState = gameStatus.next;
+            Debug.Log("NEXT WAVE AVAILABLE");
         }
     }
 
     public void ShowMenu()
     {
+        Debug.Log("ShowMenu - currentState: " + currentState);
         switch (currentState)
         {
             case gameStatus.gameover:
@@ -186,38 +293,71 @@ public class GameManager : Singleton<GameManager> {
                 playButtonLabel.text = "Play";
                 break;
             case gameStatus.win:
-                playButtonLabel.text = "Play";
+                playButtonLabel.text = "Play Again!";
+                AudioSource.PlayOneShot(SoundManager.Instance.Gameover);
                 break;
         }
         playButton.gameObject.SetActive(true);
     }
+
     public void playButtonPressed()
     {
-        Debug.Log("Play Button Pressed");
+        Debug.Log("=== PLAY BUTTON PRESSED ===");
+        Debug.Log("Current State: " + currentState);
+        
         switch (currentState)
         {
             case gameStatus.next:
-                waveNumber += 1;
-                totalEnemies += waveNumber;
+                SetupNextWave();
                 break;
+            case gameStatus.win:
+                ReturnToMainMenu();
+                return;
             default:
-                totalEnemies = 3;
-                totalEscaped = 0;
-                TotalMoney = 10;
+                ResetAllVariables();
                 TowerManager.Instance.DestroyAllTower();
                 TowerManager.Instance.RenameTagsBuildSites();
-                totalMoneyLabel.text = TotalMoney.ToString();
                 totalEscapedLabel.text = "Escaped " + totalEscaped + "/10";
                 AudioSource.PlayOneShot(SoundManager.Instance.NewGame);
+                Debug.Log("Starting NEW GAME");
                 break;
         }
+        
         DestroyAllEnemies();
-        TotalKilled = 0;
-        RoundEscaped = 0;
+        enemiesSpawnedThisWave = 0;
         currentWaveLabel.text = "Wave " + (waveNumber + 1);
         StartCoroutine(spawn());
         playButton.gameObject.SetActive(false);
     }
+
+    private void SetupNextWave()
+    {
+        waveNumber += 1;
+        totalEnemiesThisWave = baseEnemies + waveNumber;
+        UpdateEnemyTypes();
+        
+        roundEscaped = 0;
+        totalKilled = 0;
+        enemiesSpawnedThisWave = 0;
+        
+        Debug.Log("=== NEXT WAVE SETUP ===");
+        Debug.Log("Wave Number: " + (waveNumber + 1));
+        Debug.Log("Total Enemies: " + totalEnemiesThisWave);
+        Debug.Log("Enemy Types: " + enemiesToSpawn);
+    }
+
+    private void UpdateEnemyTypes()
+    {
+        if (enemies == null || enemies.Length == 0)
+            return;
+        
+        int currentWave = waveNumber + 1;
+        int typeIndex = (currentWave - 1) / enemyTypeChangeInterval;
+        enemiesToSpawn = Mathf.Clamp(typeIndex + 1, 1, enemies.Length);
+        
+        Debug.Log("Enemy types updated - Wave: " + currentWave + ", TypeIndex: " + typeIndex + ", TypesAvailable: " + enemiesToSpawn);
+    }
+
     private void handleEscape()
     {
         if (Input.GetKeyDown(KeyCode.Escape))
@@ -226,5 +366,92 @@ public class GameManager : Singleton<GameManager> {
             TowerManager.Instance.towerButtonPressed = null;
         }
     }
-
+    
+    public void ReturnToMainMenu()
+    {
+        Debug.Log("Returning to main menu");
+        UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+    }
+    
+    public void CompleteLevel()
+    {
+        Debug.Log("Level Complete!");
+        
+        int currentLevel = PlayerPrefs.GetInt("CurrentLevel", 0);
+        int unlockedLevel = PlayerPrefs.GetInt("UnlockedLevel", 0);
+        
+        if (currentLevel >= unlockedLevel)
+        {
+            PlayerPrefs.SetInt("UnlockedLevel", currentLevel + 1);
+        }
+        
+        int stars = CalculateStars();
+        PlayerPrefs.SetInt("LevelStars_" + currentLevel, Mathf.Max(stars, PlayerPrefs.GetInt("LevelStars_" + currentLevel, 0)));
+        
+        PlayerPrefs.Save();
+        
+        ShowLevelCompletePanel(stars, currentLevel);
+    }
+    
+    private int CalculateStars()
+    {
+        int escaped = TotalEscape;
+        if (escaped == 0) return 3;
+        if (escaped <= 2) return 2;
+        return 1;
+    }
+    
+    private void ShowLevelCompletePanel(int stars, int currentLevel)
+    {
+        if (levelCompletePanel != null)
+        {
+            levelCompletePanel.SetActive(true);
+            
+            if (levelCompleteText != null)
+            {
+                levelCompleteText.text = "??? " + (currentLevel + 1) + " ????";
+            }
+            
+            for (int i = 0; i < levelCompleteStars.Length; i++)
+            {
+                if (levelCompleteStars[i] != null)
+                {
+                    levelCompleteStars[i].enabled = i < stars;
+                }
+            }
+            
+            if (nextLevelButton != null)
+            {
+                int nextLevelIndex = currentLevel + 1;
+                bool hasNextLevel = nextLevelIndex < 2;
+                nextLevelButton.gameObject.SetActive(hasNextLevel);
+            }
+        }
+        else
+        {
+            if (playButton != null && playButtonLabel != null)
+            {
+                currentState = gameStatus.win;
+                playButtonLabel.text = "Main Menu";
+                playButton.gameObject.SetActive(true);
+            }
+        }
+    }
+    
+    public void GoToNextLevel()
+    {
+        int currentLevel = PlayerPrefs.GetInt("CurrentLevel", 0);
+        int nextLevel = currentLevel + 1;
+        
+        if (nextLevel < 2)
+        {
+            PlayerPrefs.SetInt("CurrentLevel", nextLevel);
+            string sceneName = "Level" + (nextLevel + 1);
+            UnityEngine.SceneManagement.SceneManager.LoadScene(sceneName);
+        }
+        else
+        {
+            ReturnToMainMenu();
+        }
+    }
 }
