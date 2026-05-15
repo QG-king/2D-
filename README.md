@@ -7,3 +7,10 @@
 #### + Added UI & audio
 #### - Need to fix enemy spawning bug
 ![capture](https://user-images.githubusercontent.com/31965265/38168688-58354bcc-3522-11e8-98a8-a58f0a4de456.PNG)
+
+## 更新日志
+
+### 最新更新
+- ? 修复了敌人生成错误
+- ? 新增了主菜单界面
+- ?? 需修复选择关卡功能生成错误
