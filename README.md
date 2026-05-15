@@ -1,6 +1,6 @@
 # 2D-TowerDefense
 #### Tower Defense Game Created in C# with Unity Game Engine
-##### Work in Progress
+##### Update content
 
 
 #### 实现返回主菜单功能,已解决敌人生成问题
@@ -10,6 +10,9 @@
 #### 创建主菜单场景
 <img width="1283" height="698" alt="7de891eb29cb06ea08b0cd287190203" src="https://github.com/user-attachments/assets/262ac239-d624-4146-99a9-45bfedcb3290" />
 
+##### Work in Progress
+
+#### 关卡选择功能异常
 ## 更新日志
 ### 最新更新
 - 实现返回主菜单功能
